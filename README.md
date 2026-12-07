@@ -1,6 +1,6 @@
 # Insula Chartarum : Bestiarium TCG
 
-**[Jouer en ligne](https://insula-chartarum.vercel.app)**
+**[Jouer en ligne](https://louis75011.github.io/insula-chartarum/)**
 
 Aventure et duels de cartes, façon Pokémon Trading Card Game sur Game Boy : explorer une île, défier les clubs, collectionner les cartes.
 
