@@ -1,0 +1,12 @@
+{
+  "name": "Insula Chartarum : Bestiarium TCG",
+  "short_name": "Insula",
+  "description": "Aventure et duels de cartes, façon Pokémon Trading Card Game.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#0c0a09",
+  "theme_color": "#14110f",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

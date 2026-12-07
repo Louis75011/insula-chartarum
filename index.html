@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Insula Chartarum : Bestiarium TCG</title>
+<link rel="stylesheet" href="css/tailwind.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#14110f">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0c0a09; color: #f5f5f4;
+    font-family: 'Inter', sans-serif; overflow: hidden;
+  }
+  .font-cinzel { font-family: 'Cinzel', serif; }
+
+  #viewport-shell {
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at center, #1c1917 0%, #090807 100%);
+  }
+  #game-stage {
+    position: relative; width: 100%; height: 100%;
+    overflow: hidden; background: #14110f;
+    box-shadow: 0 25px 60px rgba(0,0,0,0.85);
+    transition: width 0.25s ease, height 0.25s ease;
+  }
+  #game-stage.aspect-16-9 {
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    border: 2px solid #78350f; border-radius: 12px;
+  }
+  #game-stage.aspect-9-16 {
+    width: min(100vw, calc(100vh * 9 / 16));
+    height: min(100vh, calc(100vw * 16 / 9));
+    border: 2px solid #78350f; border-radius: 16px;
+  }
+
+  canvas#worldCanvas {
+    display: block; width: 100%; height: 100%;
+  }
+
+  .hd-panel {
+    background: linear-gradient(145deg, rgba(28, 25, 23, 0.95), rgba(15, 13, 12, 0.98));
+    border: 1.5px solid rgba(217, 119, 6, 0.6);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(253, 224, 71, 0.16);
+    backdrop-filter: blur(8px);
+  }
+  .hd-btn {
+    background: linear-gradient(180deg, #451a03 0%, #290f02 100%);
+    border: 1px solid #d97706;
+    color: #fef3c7;
+    transition: all 0.14s ease;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.45);
+  }
+  .hd-btn:hover:not(:disabled) {
+    background: linear-gradient(180deg, #78350f 0%, #451a03 100%);
+    border-color: #fbbf24;
+    transform: translateY(-1px);
+  }
+  .hd-btn:active:not(:disabled) { transform: translateY(1px); }
+  .hd-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+  .hd-btn-primary {
+    background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
+    border: 1px solid #fde68a;
+    color: #fffbeb;
+    font-weight: 700;
+  }
+  .hd-btn-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: rgba(12,10,9,0.5); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb { background: #78350f; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #b45309; }
+
+  @keyframes pulseGlow {
+    0%, 100% { box-shadow: 0 0 16px rgba(245, 158, 11, 0.4); }
+    50% { box-shadow: 0 0 32px rgba(253, 224, 71, 0.85); }
+  }
+  .booster-glow { animation: pulseGlow 2.2s infinite ease-in-out; }
+
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%, 6px); }
+    20% { opacity: 1; transform: translate(-50%, 0px); }
+    80% { opacity: 1; transform: translate(-50%, -8px); }
+    100% { opacity: 0; transform: translate(-50%, -16px); }
+  }
+  .step-coin-pop { animation: floatUp 1.8s forwards ease-out; }
+  #dlg-text, #sign-duelists { white-space: pre-line; }
+  .pad-focus { outline: 3px solid #fde047 !important; outline-offset: 2px; }
+  #app-version { position: absolute; right: 8px; bottom: 4px; font-size: 10px; color: #78716c; }
+</style>
+</head>
+<body>
+
+<div id="viewport-shell">
+  <div id="game-stage">
+    <!-- Canvas principal d'exploration HD-2D -->
+    <canvas id="worldCanvas"></canvas>
+
+    <!-- HUD Supérieur d'Exploration -->
+    <div id="explore-hud" class="hidden absolute top-0 left-0 right-0 p-2 sm:p-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-20">
+      <!-- Lieu, Niveau, Deniers, Pas & Médailles -->
+      <div class="hd-panel rounded-xl px-3 py-1.5 flex flex-wrap items-center gap-2.5 sm:gap-3 pointer-events-auto">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-amber-400/80 font-semibold flex items-center gap-1.5">
+            <span id="hud-world-tag" class="px-1.5 py-0.2 rounded bg-amber-950 border border-amber-600/60 text-amber-200">Monde I</span>
+            <span>Lieu Actuel</span>
+          </div>
+          <div id="hud-location" class="font-cinzel text-xs sm:text-sm font-bold text-amber-100">Insula Prima</div>
+        </div>
+        <div class="h-7 w-px bg-amber-700/40 hidden sm:block"></div>
+        <div class="flex items-center gap-1.5" title="Niveau du Duelliste">
+          <span class="px-1.5 py-0.5 rounded bg-indigo-950 border border-indigo-500/70 text-indigo-200 text-[11px] font-bold">
+            Niv. <span id="hud-level">1</span>
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5" title="Bourse de Deniers">
+          <span class="w-4 h-4 rounded-full bg-gradient-to-br from-yellow-300 to-amber-600 inline-block border border-yellow-100 shadow"></span>
+          <span id="hud-gold" class="font-bold text-amber-300 text-xs sm:text-sm">250</span>
+          <span class="text-[11px] text-amber-200/70 hidden md:inline">Deniers</span>
+        </div>
+        <div class="flex items-center gap-1 text-xs text-stone-300 bg-stone-900/80 px-2 py-0.5 rounded border border-stone-700" title="Tous les 20 pas rapportent +5 Deniers !">
+          <span>👣</span>
+          <span id="hud-steps" class="font-semibold text-amber-200">0</span>
+        </div>
+        <div class="h-7 w-px bg-amber-700/40 hidden md:block"></div>
+        <div class="hidden md:flex items-center gap-1" title="Médailles des Clubs obtenues">
+          <span id="seal-ignis" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-500 border border-stone-700">🔥 Ignis</span>
+          <span id="seal-natura" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-500 border border-stone-700">🌿 Natura</span>
+          <span id="seal-aqua" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-stone-900 text-stone-500 border border-stone-700">💧 Aqua</span>
+        </div>
+      </div>
+
+      <!-- Bouton MENU Principal & Raccourcis Audio/Écran -->
+      <div class="flex items-center gap-1.5 pointer-events-auto">
+        <button onclick="UI.openMainMenu('deck')" class="hd-btn-primary rounded-xl px-3.5 py-2 text-xs sm:text-sm shadow-lg flex items-center gap-1.5">
+          <span>☰</span><span>MENU</span>
+        </button>
+        <button onclick="AudioEngine.toggleMusic()" id="btn-music" class="hd-btn rounded-lg px-2.5 py-2 text-xs font-semibold" title="Activer / Couper la Musique">
+          🎵
+        </button>
+        <button onclick="AudioEngine.toggleSfx()" id="btn-sfx" class="hd-btn rounded-lg px-2.5 py-2 text-xs font-semibold" title="Activer / Couper les Bruitages">
+          🔊
+        </button>
+        <button onclick="UI.cycleAspect()" id="btn-aspect" class="hd-btn rounded-lg px-2 py-2 text-xs font-semibold hidden sm:inline-block" title="Format d'affichage">
+          🖥️ Auto
+        </button>
+      </div>
+    </div>
+
+    <!-- Bulle discrète gain de pas -->
+    <div id="step-coin-bubble" class="hidden absolute top-16 left-1/2 z-40 px-3 py-1 rounded-full bg-amber-950/95 border border-yellow-400 text-yellow-200 text-xs font-bold shadow-lg pointer-events-none">
+      🪙 +5 Deniers (Marche)
+    </div>
+
+    <!-- Notification flottante -->
+    <div id="toast-banner" class="hidden absolute top-16 left-1/2 -translate-x-1/2 z-50 hd-panel rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-amber-200 border-amber-400 shadow-xl pointer-events-none">
+    </div>
+
+    <!-- Aide contextuelle PNJ / Panneau / Porte -->
+    <div id="interact-prompt" class="hidden absolute bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
+      <button onclick="Game.interact()" class="hd-btn-primary rounded-full px-5 py-2 text-xs sm:text-sm shadow-lg flex items-center gap-2 animate-bounce">
+        <span>✨</span>
+        <span id="interact-label">Interagir (Espace)</span>
+      </button>
+    </div>
+
+    <!-- Pavé directionnel tactile -->
+    <div id="touch-dpad" class="hidden sm:hidden absolute bottom-4 left-4 z-20 grid grid-cols-3 gap-1 w-32 h-32 opacity-85">
+      <div></div>
+      <button onpointerdown="Input.setKey('ArrowUp',true)" onpointerup="Input.setKey('ArrowUp',false)" onpointerleave="Input.setKey('ArrowUp',false)" class="hd-btn rounded-lg flex items-center justify-center text-lg">▲</button>
+      <div></div>
+      <button onpointerdown="Input.setKey('ArrowLeft',true)" onpointerup="Input.setKey('ArrowLeft',false)" onpointerleave="Input.setKey('ArrowLeft',false)" class="hd-btn rounded-lg flex items-center justify-center text-lg">◀</button>
+      <button onclick="Game.interact()" class="hd-btn-primary rounded-lg flex items-center justify-center text-xs font-bold">OK</button>
+      <button onpointerdown="Input.setKey('ArrowRight',true)" onpointerup="Input.setKey('ArrowRight',false)" onpointerleave="Input.setKey('ArrowRight',false)" class="hd-btn rounded-lg flex items-center justify-center text-lg">▶</button>
+      <div></div>
+      <button onpointerdown="Input.setKey('ArrowDown',true)" onpointerup="Input.setKey('ArrowDown',false)" onpointerleave="Input.setKey('ArrowDown',false)" class="hd-btn rounded-lg flex items-center justify-center text-lg">▼</button>
+      <div></div>
+    </div>
+
+    <!-- ÉCRAN TITRE HD-2D -->
+    <div id="title-screen" class="absolute inset-0 z-40 flex flex-col items-center justify-center p-4 bg-gradient-to-b from-stone-950/75 via-stone-900/70 to-stone-950/90 backdrop-blur-[2px]">
+      <div class="hd-panel rounded-2xl max-w-xl w-full p-6 sm:p-8 text-center border-2 border-amber-500/70">
+        <div class="inline-block px-3 py-1 rounded-full bg-amber-950/90 border border-amber-500/50 text-amber-300 text-xs font-semibold tracking-widest uppercase mb-3">
+          Édition HD-2D • Deux Mondes & 54 Cartes
+        </div>
+        <h1 class="font-cinzel text-3xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-300 to-amber-600 drop-shadow">
+          INSULA CHARTARUM
+        </h1>
+        <p class="font-cinzel text-base sm:text-xl text-amber-200/90 tracking-widest mt-1 mb-5">
+          BESTIARIUM TCG
+        </p>
+        <p class="text-xs sm:text-sm text-stone-300 leading-relaxed mb-6 max-w-md mx-auto">
+          Parcourez <em>Insula Prima</em>, visitez le Laboratoire du Prof. Mason, le Valetudinarium, votre Maison et le Négoce, conquérez les 3 Médailles des Clubs, franchissez la Citadelle et embarquez au Port vers l’<strong>Archipel des Anciens</strong> !
+        </p>
+        <div class="flex flex-col sm:flex-row gap-3 justify-center">
+          <button onclick="Game.startNewGame()" class="hd-btn-primary rounded-xl px-6 py-3 text-sm sm:text-base shadow-lg">
+            ⚔️ Nouvelle Aventure
+          </button>
+          <button id="btn-continue" onclick="Game.loadSavedGame()" class="hidden hd-btn rounded-xl px-6 py-3 text-sm sm:text-base font-semibold">
+            📜 Continuer la Partie
+          </button>
+        </div>
+        <div class="mt-5 pt-4 border-t border-amber-800/40 flex flex-wrap justify-center gap-4 text-[11px] text-stone-400">
+          <span>🎮 Clavier (ZQSD / Flèches) • Touche M = Menu</span>
+          <span>🃏 54 Cartes Uniques & Évolutions</span>
+          <span>⛵ Deuxième Monde Débloquable</span>
+        </div>
+        <button id="btn-fullscreen" class="hd-btn rounded-lg px-3 py-1.5 text-xs mt-4">⛶ Plein écran (F)</button>
+      </div>
+    </div>
+
+    <span id="app-version"></span>
+
+    <!-- PANCARTE DE BÂTIMENT (PANNEAU EXTÉRIEUR) -->
+    <div id="sign-modal" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
+      <div class="rounded-2xl max-w-md w-full p-5 bg-gradient-to-b from-amber-950 via-stone-900 to-stone-950 border-2 border-amber-400 shadow-2xl text-center">
+        <div class="text-2xl mb-1" id="sign-icon">🪧</div>
+        <div class="text-[10px] uppercase tracking-widest text-amber-400 font-bold">Pancarte d’Orientation</div>
+        <h3 id="sign-title" class="font-cinzel text-xl font-bold text-amber-100 mt-1">Officina Masonis</h3>
+        <p id="sign-desc" class="text-xs sm:text-sm text-stone-300 mt-2 leading-relaxed"></p>
+        <div id="sign-duelists" class="mt-3 p-2.5 rounded-xl bg-black/45 border border-amber-700/40 text-xs text-amber-200 text-left"></div>
+        <button onclick="UI.closeSign()" class="hd-btn-primary rounded-xl px-6 py-2 text-xs sm:text-sm mt-4">
+          Fermer la Pancarte
+        </button>
+      </div>
+    </div>
+
+    <!-- BOÎTE DE DIALOGUE PNJ & RÉCOMPENSE DE CARTE -->
+    <div id="dialogue-modal" class="hidden absolute inset-0 z-30 flex items-end sm:items-center justify-center p-3 sm:p-6 bg-black/60">
+      <div class="hd-panel rounded-2xl max-w-xl w-full p-5 border-2 border-amber-500/70 shadow-2xl">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2.5">
+            <span id="dlg-avatar" class="w-10 h-10 rounded-xl bg-amber-950 border border-amber-500 flex items-center justify-center text-xl">🧙‍♂️</span>
+            <div>
+              <h3 id="dlg-name" class="font-cinzel font-bold text-amber-300 text-base sm:text-lg">Professeur Mason</h3>
+              <div id="dlg-role" class="text-[11px] text-stone-400">Grand Chercheur de Cartes</div>
+            </div>
+          </div>
+          <button onclick="UI.closeDialogue()" class="text-stone-400 hover:text-white px-2 py-1 text-sm">✕</button>
+        </div>
+        <p id="dlg-text" class="text-sm sm:text-base text-stone-200 leading-relaxed my-3"></p>
+        <!-- Zone optionnelle d'affichage de carte gagnée -->
+        <div id="dlg-won-card-box" class="hidden my-3 p-3 rounded-xl bg-stone-950/90 border border-yellow-400/70 flex items-center gap-3">
+          <img id="dlg-won-card-img" src="" alt="Carte gagnée" class="w-20 h-auto rounded-lg shadow-lg">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-yellow-300 font-bold">🎁 Nouvelle Carte Gagnée !</div>
+            <div id="dlg-won-card-name" class="font-cinzel font-bold text-amber-100 text-sm"></div>
+            <div id="dlg-won-card-info" class="text-xs text-stone-300 mt-1"></div>
+          </div>
+        </div>
+        <div id="dlg-options" class="flex flex-col sm:flex-row flex-wrap gap-2 mt-4"></div>
+      </div>
+    </div>
+
+    <!-- NÉGOCE & MAGASIN SPÉCIAL (MERCATUS) -->
+    <div id="shop-modal" class="hidden absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-4 bg-black/75">
+      <div class="hd-panel rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="p-4 border-b border-amber-800/50 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-cinzel text-lg sm:text-2xl font-bold text-amber-300">⚖️ Négoce & Comptoir Mercatus</h2>
+            <p class="text-xs text-stone-400">Boosters scellés, cartes à l'unité renouvelées après chaque duel et rachat de doublons.</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <div class="px-3 py-1 rounded-lg bg-amber-950 border border-amber-600 text-amber-300 font-bold text-sm">
+              🪙 <span id="shop-gold">250</span> Deniers
+            </div>
+            <button onclick="UI.closeShop()" class="hd-btn rounded-lg px-3 py-1.5 text-sm">Fermer</button>
+          </div>
+        </div>
+
+        <div class="p-4 overflow-y-auto flex-1 space-y-5">
+          <!-- 3 Boosters -->
+          <div>
+            <h3 class="font-cinzel text-sm font-bold text-amber-200 mb-2">📦 Boosters Scellés (5 cartes dont 1 Rare minimum)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="rounded-xl p-3.5 bg-gradient-to-b from-red-950/60 to-stone-900 border border-amber-500/50 flex flex-col items-center text-center booster-glow">
+                <div class="text-2xl mb-1">🔥🌿💧</div>
+                <h4 class="font-cinzel font-bold text-amber-200 text-sm">Genèse Élémentaire</h4>
+                <p class="text-[11px] text-stone-300 mt-1 mb-3">Créatures Ignis, Natura & Aqua, évolutions et énergies.</p>
+                <button onclick="Shop.buyBooster('genese', 60)" class="hd-btn-primary rounded-lg px-3 py-2 text-xs w-full mt-auto">
+                  Acheter (60 Deniers)
+                </button>
+              </div>
+              <div class="rounded-xl p-3.5 bg-gradient-to-b from-indigo-950/60 to-stone-900 border border-amber-500/50 flex flex-col items-center text-center booster-glow">
+                <div class="text-2xl mb-1">⚡🌑🛡️</div>
+                <h4 class="font-cinzel font-bold text-amber-200 text-sm">Tempête Astrale</h4>
+                <p class="text-[11px] text-stone-300 mt-1 mb-3">Créatures Fulmen & Umbra, Pièges face verso et Dresseurs.</p>
+                <button onclick="Shop.buyBooster('tempete', 75)" class="hd-btn-primary rounded-lg px-3 py-2 text-xs w-full mt-auto">
+                  Acheter (75 Deniers)
+                </button>
+              </div>
+              <div class="rounded-xl p-3.5 bg-gradient-to-b from-amber-950/70 to-stone-900 border border-yellow-400/60 flex flex-col items-center text-center booster-glow">
+                <div class="text-2xl mb-1">🐉✨👑</div>
+                <h4 class="font-cinzel font-bold text-yellow-300 text-sm">Reliques Anciennes</h4>
+                <p class="text-[11px] text-stone-300 mt-1 mb-3">Dragons légendaires (★★★★), stades finaux et reliques rares.</p>
+                <button onclick="Shop.buyBooster('reliques', 100)" class="hd-btn-primary rounded-lg px-3 py-2 text-xs w-full mt-auto">
+                  Acheter (100 Deniers)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Zone d'ouverture interactive -->
+          <div id="booster-reveal-zone" class="hidden rounded-xl p-4 bg-stone-950/90 border-2 border-amber-400/70">
+            <div class="flex items-center justify-between mb-3">
+              <h4 class="font-cinzel font-bold text-amber-300 text-sm">✨ Cliquez sur chaque carte pour la révéler !</h4>
+              <button onclick="Shop.revealAll()" class="hd-btn rounded-lg px-3 py-1 text-xs">Tout Révéler</button>
+            </div>
+            <div id="booster-cards-row" class="grid grid-cols-2 sm:grid-cols-5 gap-3 justify-items-center"></div>
+          </div>
+
+          <!-- Cartes à l'unité renouvelées après chaque duel -->
+          <div class="rounded-xl p-4 bg-stone-900/80 border border-amber-700/40">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="font-cinzel text-sm font-bold text-amber-200">🃏 Vitrine des Cartes à l’Unité (Renouvelée après chaque combat)</h3>
+            </div>
+            <div id="shop-singles-row" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+          </div>
+
+          <!-- Recyclage doublons -->
+          <div class="rounded-xl p-3.5 bg-stone-900/80 border border-stone-700 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div>
+              <h4 class="font-bold text-amber-200 text-xs sm:text-sm">♻️ Rachat des Exemplaires Excédentaires</h4>
+              <p class="text-[11px] text-stone-400">Revend toutes les cartes possédées au-delà de 3 exemplaires (15 Deniers par carte).</p>
+            </div>
+            <button onclick="Shop.recycleDuplicates()" class="hd-btn rounded-lg px-4 py-2 text-xs whitespace-nowrap">
+              Revendre les Doublons
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MENU PRINCIPAL PERMANENT (4 ONGLETS : DECK / BESTIAIRE / PROFIL / OPTIONS) -->
+    <div id="main-menu-modal" class="hidden absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-4 bg-black/80">
+      <div class="hd-panel rounded-2xl max-w-6xl w-full h-[92vh] flex flex-col overflow-hidden">
+        <!-- Barre d'onglets supérieure -->
+        <div class="p-3 sm:p-4 border-b border-amber-800/50 flex flex-wrap items-center justify-between gap-2 bg-stone-950/70">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button onclick="UI.switchMenuTab('deck')" id="tab-btn-deck" class="menu-tab-btn hd-btn-primary rounded-lg px-3 py-1.5 text-xs sm:text-sm">
+              🃏 Mon Deck (<span id="menu-deck-count">0</span>/30)
+            </button>
+            <button onclick="UI.switchMenuTab('album')" id="tab-btn-album" class="menu-tab-btn hd-btn rounded-lg px-3 py-1.5 text-xs sm:text-sm">
+              📖 Bestiaire (54)
+            </button>
+            <button onclick="UI.switchMenuTab('profile')" id="tab-btn-profile" class="menu-tab-btn hd-btn rounded-lg px-3 py-1.5 text-xs sm:text-sm">
+              🏅 Profil & Quêtes
+            </button>
+            <button onclick="UI.switchMenuTab('options')" id="tab-btn-options" class="menu-tab-btn hd-btn rounded-lg px-3 py-1.5 text-xs sm:text-sm">
+              ⚙️ Sauvegarde & Règles
+            </button>
+          </div>
+          <button onclick="UI.closeMainMenu()" class="hd-btn-primary rounded-lg px-4 py-1.5 text-xs sm:text-sm">
+            Retour au Jeu
+          </button>
+        </div>
+
+        <!-- ONGLET 1 & 2 : ÉDITEUR DE DECK & BESTIAIRE -->
+        <div id="menu-view-cards" class="flex-1 flex flex-col overflow-hidden">
+          <!-- Filtres & Équilibrage -->
+          <div class="px-4 py-2 bg-stone-950/70 border-b border-stone-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-1">
+              <button onclick="DeckEditor.setFilter('ALL')" data-filter="ALL" class="filter-btn hd-btn-primary px-2 py-1 rounded">Toutes</button>
+              <button onclick="DeckEditor.setFilter('Ignis')" data-filter="Ignis" class="filter-btn hd-btn px-2 py-1 rounded">🔥 Ignis</button>
+              <button onclick="DeckEditor.setFilter('Natura')" data-filter="Natura" class="filter-btn hd-btn px-2 py-1 rounded">🌿 Natura</button>
+              <button onclick="DeckEditor.setFilter('Aqua')" data-filter="Aqua" class="filter-btn hd-btn px-2 py-1 rounded">💧 Aqua</button>
+              <button onclick="DeckEditor.setFilter('Fulmen')" data-filter="Fulmen" class="filter-btn hd-btn px-2 py-1 rounded">⚡ Fulmen</button>
+              <button onclick="DeckEditor.setFilter('Umbra')" data-filter="Umbra" class="filter-btn hd-btn px-2 py-1 rounded">🌑 Umbra</button>
+              <button onclick="DeckEditor.setFilter('Energie')" data-filter="Energie" class="filter-btn hd-btn px-2 py-1 rounded">💎 Énergies</button>
+              <button onclick="DeckEditor.setFilter('Stratageme')" data-filter="Stratageme" class="filter-btn hd-btn px-2 py-1 rounded">📜 Dresseurs/Pièges</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="deck-ratio-badge" class="text-[11px] text-stone-300 bg-stone-900 px-2 py-1 rounded border border-stone-700"></span>
+              <button id="btn-auto-deck" onclick="DeckEditor.autoBalance()" class="hd-btn rounded px-2.5 py-1 text-xs font-semibold">
+                ⚖️ Équilibrer Auto
+              </button>
+            </div>
+          </div>
+
+          <!-- Grille 3 colonnes -->
+          <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+            <div class="hidden lg:flex lg:col-span-3 p-4 border-r border-stone-800 flex-col items-center bg-stone-950/50 overflow-y-auto">
+              <canvas id="previewCardCanvas" width="220" height="308" class="rounded-xl shadow-2xl border border-amber-500/50"></canvas>
+              <div id="preview-card-desc" class="mt-3 text-xs text-stone-300 bg-stone-900/90 p-3 rounded-lg border border-stone-700 w-full leading-relaxed"></div>
+            </div>
+
+            <div id="collection-grid" class="lg:col-span-6 p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start"></div>
+
+            <div id="deck-list-panel" class="lg:col-span-3 p-3 border-t lg:border-t-0 lg:border-l border-stone-800 bg-stone-950/60 overflow-y-auto flex flex-col">
+              <h3 class="font-cinzel text-sm font-bold text-amber-200 mb-2">Cartes du Deck Actif</h3>
+              <div id="deck-items-list" class="space-y-1 flex-1 overflow-y-auto text-xs"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ONGLET 3 : PROFIL, MÉDAILLES & QUÊTES -->
+        <div id="menu-view-profile" class="hidden flex-1 p-5 overflow-y-auto space-y-5">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="rounded-xl p-4 bg-stone-900/90 border border-amber-600/50">
+              <div class="text-xs text-amber-400 uppercase font-bold">Rang du Duelliste</div>
+              <div class="font-cinzel text-2xl font-bold text-amber-100 mt-1">Niveau <span id="prof-level">1</span></div>
+              <div class="w-full bg-stone-800 h-2.5 rounded-full overflow-hidden mt-2">
+                <div id="prof-xp-bar" class="h-full bg-gradient-to-r from-indigo-500 to-amber-400" style="width: 20%"></div>
+              </div>
+              <div class="text-xs text-stone-400 mt-1"><span id="prof-xp">0</span> / <span id="prof-xp-next">100</span> XP</div>
+            </div>
+
+            <div class="rounded-xl p-4 bg-stone-900/90 border border-amber-600/50">
+              <div class="text-xs text-amber-400 uppercase font-bold">Exploration & Richesse</div>
+              <div class="mt-2 space-y-1 text-sm">
+                <div>🪙 Bourse : <strong class="text-amber-300"><span id="prof-gold">250</span> Deniers</strong></div>
+                <div>👣 Pas parcourus : <strong class="text-stone-200"><span id="prof-steps">0</span> pas</strong> (+5 Deniers / 20 pas)</div>
+                <div>⚔️ Duels remportés : <strong class="text-emerald-400"><span id="prof-wins">0</span> victoires</strong></div>
+              </div>
+            </div>
+
+            <div class="rounded-xl p-4 bg-stone-900/90 border border-amber-600/50">
+              <div class="text-xs text-amber-400 uppercase font-bold">Tenue de Voyageur</div>
+              <p class="text-xs text-stone-400 mt-1 mb-2">Personnalisez la couleur de votre cape :</p>
+              <div class="flex gap-2">
+                <button onclick="Game.setOutfit('#dc2626')" class="w-7 h-7 rounded-full bg-red-600 border-2 border-white"></button>
+                <button onclick="Game.setOutfit('#2563eb')" class="w-7 h-7 rounded-full bg-blue-600 border-2 border-white"></button>
+                <button onclick="Game.setOutfit('#16a34a')" class="w-7 h-7 rounded-full bg-emerald-600 border-2 border-white"></button>
+                <button onclick="Game.setOutfit('#7c3aed')" class="w-7 h-7 rounded-full bg-purple-600 border-2 border-white"></button>
+                <button onclick="Game.setOutfit('#d97706')" class="w-7 h-7 rounded-full bg-amber-600 border-2 border-white"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-xl p-4 bg-stone-900/90 border border-amber-600/50">
+            <h3 class="font-cinzel text-base font-bold text-amber-300 mb-3">🏅 Médailles des Clubs & Progression Mondiale</h3>
+            <div id="prof-quests-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm"></div>
+          </div>
+        </div>
+
+        <!-- ONGLET 4 : SAUVEGARDE, OPTIONS & CODEX DES RÈGLES -->
+        <div id="menu-view-options" class="hidden flex-1 p-5 overflow-y-auto space-y-5">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="rounded-xl p-4 bg-stone-900/90 border border-amber-600/50 space-y-3">
+              <h3 class="font-cinzel text-base font-bold text-amber-300">💾 Gestion de la Sauvegarde</h3>
+              <div class="flex flex-wrap gap-2">
+                <button onclick="Game.saveProgress(true)" class="hd-btn-primary rounded-lg px-4 py-2 text-xs sm:text-sm">Sauvegarder Maintenant</button>
+                <button onclick="Game.loadSavedGame(); UI.closeMainMenu();" class="hd-btn rounded-lg px-4 py-2 text-xs sm:text-sm">Charger la Sauvegarde</button>
+                <button onclick="Game.startNewGame(); UI.closeMainMenu();" class="hd-btn rounded-lg px-4 py-2 text-xs sm:text-sm text-red-300 border-red-800">Nouvelle Partie</button>
+              </div>
+            </div>
+
+            <div class="rounded-xl p-4 bg-stone-900/90 border border-amber-600/50 space-y-3">
+              <h3 class="font-cinzel text-base font-bold text-amber-300">🖥️ Affichage & Audio</h3>
+              <div class="flex flex-wrap gap-2">
+                <button onclick="UI.cycleAspect()" class="hd-btn rounded-lg px-3 py-2 text-xs">Changer Format (Auto / 16:9 / 9:16)</button>
+                <button onclick="AudioEngine.toggleMusic()" class="hd-btn rounded-lg px-3 py-2 text-xs">Musique On/Off</button>
+                <button onclick="AudioEngine.toggleSfx()" class="hd-btn rounded-lg px-3 py-2 text-xs">Bruitages On/Off</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-xl p-5 bg-stone-900/90 border border-amber-600/50 space-y-3 text-xs sm:text-sm text-stone-200 leading-relaxed">
+            <h3 class="font-cinzel text-base font-bold text-amber-300">📜 Codex des Règles - Bestiarium TCG</h3>
+            <p><strong>1. Récompenses & Sécurité :</strong> Chaque duel se joue en <strong>3 Cartes Récompenses</strong> (4 contre le Grand Maître). Mettre K.O. la créature Active adverse rapporte 1 Récompense. En cas de victoire, vous gagnez des Deniers, de l'XP et une <strong>carte récompensée</strong>. En cas de défaite, vous ne perdez jamais aucune carte ni aucun denier.</p>
+            <p><strong>2. Énergies & Évolutions :</strong> Attachez 1 carte Énergie par tour. Les créatures de Stade I ou II évoluent directement sur leur forme précédente présente en jeu depuis au moins 1 tour (+20 PV soignés). La <strong>Faiblesse (×2)</strong> double les dégâts ; la <strong>Résistance (-20)</strong> les réduit de 20.</p>
+            <p><strong>3. Cartes Dresseur & Pièges Face Verso :</strong> Les <em>Objets/Dresseurs</em> s'activent immédiatement. Les <em>Pièges</em> se posent face verso dans votre zone dédiée et se déclenchent automatiquement lorsque l'adversaire attaque.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PLATEAU DE DUEL COMPLET -->
+    <div id="duel-screen" class="hidden absolute inset-0 z-30 flex flex-col bg-gradient-to-b from-stone-950 via-stone-900 to-stone-950 text-stone-100 overflow-hidden">
+      <div class="px-3 py-1.5 bg-stone-950/90 border-b border-amber-800/50 flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span id="duel-opp-name" class="font-cinzel font-bold text-amber-300 text-sm">Disciple Marcus</span>
+          <span id="duel-turn-badge" class="px-2 py-0.5 rounded bg-amber-900/70 text-amber-200 font-semibold">Tour 1 - À vous</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="duel-energy-indicator" class="px-2 py-0.5 rounded bg-sky-950 border border-sky-600 text-sky-200">💎 Énergie : Disponible</span>
+          <button onclick="Duel.forfeit()" class="hd-btn rounded px-2.5 py-1 text-[11px] text-red-300 border-red-800">Abandonner</button>
+        </div>
+      </div>
+
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        <div class="lg:col-span-9 flex flex-col justify-between p-2 sm:p-3 relative overflow-y-auto" style="background: radial-gradient(circle at center, #292018 0%, #120e0b 100%);">
+
+          <!-- CAMP ADVERSE -->
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-black/30 p-2 rounded-xl border border-stone-800">
+            <div class="flex items-center gap-3 text-xs">
+              <div class="text-center">
+                <div class="text-[10px] text-amber-400">Récompenses</div>
+                <div id="opp-prizes" class="flex gap-1 mt-0.5"></div>
+              </div>
+              <div class="text-center">
+                <div class="text-[10px] text-stone-400">Main / Deck</div>
+                <div id="opp-counts" class="font-bold text-stone-200">5 / 20</div>
+              </div>
+              <div id="opp-trap-slot" class="w-14 h-16 rounded-lg border border-dashed border-purple-500/50 flex flex-col items-center justify-center text-[10px] text-purple-300/70 bg-purple-950/20">
+                <span>Piège</span>
+              </div>
+            </div>
+
+            <div id="opp-active-slot" class="flex items-center justify-center"></div>
+
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] text-stone-400 hidden sm:inline">Banc</span>
+              <div id="opp-bench-slots" class="flex gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- LIGNE MÉDIANE -->
+          <div class="my-1 px-3 py-1.5 rounded-lg bg-stone-950/85 border border-amber-700/40 flex items-center justify-between gap-2">
+            <div id="duel-status-banner" class="text-xs sm:text-sm font-medium text-amber-200 truncate">
+              Choisissez une carte de votre main ou lancez une attaque.
+            </div>
+          </div>
+
+          <!-- CAMP DU JOUEUR -->
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-black/35 p-2 rounded-xl border border-amber-900/40">
+            <div class="flex items-center gap-3 text-xs">
+              <div class="text-center">
+                <div class="text-[10px] text-amber-400">Vos Récompenses</div>
+                <div id="player-prizes" class="flex gap-1 mt-0.5"></div>
+              </div>
+              <div class="text-center">
+                <div class="text-[10px] text-stone-400">Deck</div>
+                <div id="player-deck-count" class="font-bold text-stone-200">20</div>
+              </div>
+              <div id="player-trap-slot" class="w-16 h-16 rounded-lg border border-dashed border-purple-400/60 flex flex-col items-center justify-center text-[10px] text-purple-200 bg-purple-950/30 p-1 text-center">
+                <span>Zone Piège</span>
+              </div>
+            </div>
+
+            <div id="player-active-slot" class="flex items-center justify-center"></div>
+
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] text-stone-400 hidden sm:inline">Banc</span>
+              <div id="player-bench-slots" class="flex gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- MAIN DU JOUEUR -->
+          <div class="mt-1.5 pt-1.5 border-t border-stone-800">
+            <div class="flex items-center justify-between mb-1 px-1">
+              <span class="text-[11px] text-amber-300/90 font-semibold">Votre Main (cliquez une carte pour la jouer)</span>
+              <div class="flex gap-2">
+                <button id="btn-retreat" onclick="Duel.retreatActive()" class="hd-btn rounded px-2.5 py-0.5 text-[11px]">🔄 Retraite</button>
+                <button id="btn-end-turn" onclick="Duel.endPlayerTurn()" class="hd-btn-primary rounded px-3 py-0.5 text-xs">Fin du Tour ➔</button>
+              </div>
+            </div>
+            <div id="player-hand-row" class="flex items-center gap-2 overflow-x-auto pb-1 min-h-[116px]"></div>
+          </div>
+        </div>
+
+        <!-- Panneau Tactique Latéral -->
+        <div class="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-stone-800 bg-stone-950/95 p-3 flex flex-col justify-between overflow-y-auto">
+          <div>
+            <h4 class="font-cinzel text-xs sm:text-sm font-bold text-amber-300 border-b border-stone-800 pb-1.5 mb-2">
+              ⚔️ Techniques de Combat
+            </h4>
+            <div id="duel-attacks-panel" class="space-y-2"></div>
+          </div>
+
+          <div class="mt-3 flex-1 flex flex-col min-h-[110px]">
+            <h4 class="font-cinzel text-xs font-bold text-stone-400 border-b border-stone-800 pb-1 mb-1.5">
+              📜 Chronique du Duel
+            </h4>
+            <div id="duel-log" class="flex-1 overflow-y-auto space-y-1 text-[11px] text-stone-300 pr-1 max-h-44"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="js/jeu.js"></script>
+<script src="js/interface.js"></script>
+<script src="js/extras.js"></script>
+</body>
+</html>
